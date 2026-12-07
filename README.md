@@ -1,12 +1,14 @@
 # nba-scout
 
-An NBA scouting agent: ask questions in plain English ("who is the best three-point shooter off the bench this season?") and it answers from real NBA stats, like an analyst.
+I wanted something I could ask basketball questions in plain English, like "who's the best three-point shooter off the bench this year?" or "give me a scouting report on the Pistons", and get a real answer backed by actual numbers instead of vibes. So I'm building it.
 
-Work in progress, built milestone by milestone. See the roadmap below.
+The idea: an agent that pulls current-season NBA stats, writes its own SQL against them, runs the math, and answers like an analyst would (with a chart when that helps). Along the way I'm also training a small win probability model, writing an eval suite to keep the agent honest, and deploying the whole thing to the cloud.
 
-## Setup
+It's early. Right now it just loads the data.
 
-Requires Python 3.11+.
+## Getting it running
+
+You'll need Python 3.11 or newer.
 
 ```bash
 python3.11 -m venv .venv
@@ -14,16 +16,15 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-## Load the data (milestone 1)
+Then pull this season's stats:
 
 ```bash
-python -m ingest.load_data              # current season
-python -m ingest.load_data --season 2025-26
+python -m ingest.load_data
 ```
 
-This builds `data/nba.db` (SQLite) with `teams`, `players`, `games` and `player_game_stats` for the regular season, pulled from stats.nba.com through [nba_api](https://github.com/swar/nba_api). Re-running it upserts, so it never duplicates rows. Set `NBA_DB_PATH` to use another location.
+That hits stats.nba.com through [nba_api](https://github.com/swar/nba_api) and builds `data/nba.db`, a SQLite file with teams, players, games, and every player's box score line. It takes a few seconds. You can run it as often as you want; it updates rows in place instead of piling up duplicates. Want a different season? `python -m ingest.load_data --season 2025-26`.
 
-Note: stats.nba.com blocks many cloud and datacenter IPs, so run the ingest from your own machine.
+One gotcha I hit: stats.nba.com blocks a lot of cloud and datacenter IPs, so run the ingest from your own laptop.
 
 ## Tests
 
@@ -31,14 +32,14 @@ Note: stats.nba.com blocks many cloud and datacenter IPs, so run the ingest from
 python -m pytest -v
 ```
 
-The row-count checks (30 teams, 400+ players, thousands of player game rows) skip until `data/nba.db` exists.
+A few of the tests check the real database (30 teams, 400+ players, thousands of box score rows), so they'll skip until you've run the ingest.
 
-## Roadmap
+## What's next
 
-- [x] 1. Data ingestion
-- [ ] 2. Agent core (Claude tool-use loop, run_sql, get_player_stats, compare_players)
-- [ ] 3. Scouting reports with charts
-- [ ] 4. Win probability model
-- [ ] 5. Eval suite
-- [ ] 6. FastAPI web app
-- [ ] 7. Docker and Cloud Run deploy
+- [x] Load the data
+- [ ] The agent itself: Claude with a few tools (SQL, player lookup, player comparison) and a command-line chat
+- [ ] Scouting reports with a chart
+- [ ] Win probability model
+- [ ] Evals, so I know when I break something
+- [ ] A simple web page to chat with it
+- [ ] Docker + Cloud Run, deployed on every push
