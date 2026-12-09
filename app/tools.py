@@ -93,3 +93,99 @@ RUN_SQL_TOOL: dict[str, Any] = {
         "required": ["query"],
     },
 }
+
+
+MAX_CANDIDATES = 10
+
+STATS_SQL = """
+SELECT COUNT(*) AS games,
+       ROUND(AVG(s.minutes), 1) AS minutes,
+       ROUND(AVG(s.points), 1) AS points,
+       ROUND(AVG(s.rebounds), 1) AS rebounds,
+       ROUND(AVG(s.assists), 1) AS assists,
+       ROUND(AVG(s.threes_made), 1) AS threes_made,
+       ROUND(AVG(s.threes_attempted), 1) AS threes_attempted,
+       ROUND(1.0 * SUM(s.threes_made) / NULLIF(SUM(s.threes_attempted), 0), 3) AS three_pct
+FROM (
+    SELECT s.* FROM player_game_stats s JOIN games g ON g.id = s.game_id
+    WHERE s.player_id = ? ORDER BY g.date DESC LIMIT ?
+) AS s
+"""
+
+
+def find_players(conn: sqlite3.Connection, name: str) -> list[tuple[int, str, str | None]]:
+    """Players whose name matches exactly (case-insensitive), else every partial match."""
+    base = (
+        "SELECT p.id, p.full_name, t.abbreviation FROM players p "
+        "LEFT JOIN teams t ON t.id = p.team_id WHERE "
+    )
+    exact = conn.execute(base + "p.full_name = ? COLLATE NOCASE", (name,)).fetchall()
+    if exact:
+        return exact
+    return conn.execute(
+        base + "p.full_name LIKE ? ORDER BY p.full_name LIMIT ?",
+        (f"%{name}%", MAX_CANDIDATES + 1),
+    ).fetchall()
+
+
+def get_player_stats(name: str, last_n: int | None = None, path: Path | None = None) -> dict[str, Any]:
+    """Per-game averages for one player this season, or over their last_n games."""
+    name = name.strip()
+    if not name:
+        return {"error": "Give a player name."}
+    if last_n is not None and last_n < 1:
+        return {"error": "last_n must be 1 or more."}
+
+    try:
+        conn = open_read_only(path)
+    except FileNotFoundError as exc:
+        return {"error": str(exc)}
+
+    try:
+        matches = find_players(conn, name)
+        if not matches:
+            return {"error": f"No player matches '{name}'."}
+        if len(matches) > 1:
+            names = [m[1] for m in matches[:MAX_CANDIDATES]]
+            return {"error": f"'{name}' matches several players; use the full name.", "candidates": names}
+
+        player_id, full_name, team = matches[0]
+        # LIMIT -1 means no limit in SQLite.
+        cursor = conn.execute(STATS_SQL, (player_id, last_n if last_n else -1))
+        columns = [c[0] for c in cursor.description]
+        row = cursor.fetchone()
+    finally:
+        conn.close()
+
+    averages = dict(zip(columns, row))
+    games = averages.pop("games")
+    return {
+        "player": full_name,
+        "team": team,
+        "games": games,
+        "span": f"last {last_n} games" if last_n else "season",
+        "per_game": averages if games else {},
+    }
+
+
+GET_PLAYER_STATS_TOOL: dict[str, Any] = {
+    "name": "get_player_stats",
+    "description": (
+        "Get one player's per-game averages this season (minutes, points, rebounds, assists, threes made "
+        "and attempted, three-point percentage), optionally over only their most recent games. "
+        "Use the player's full name; a partial name works if only one player matches, otherwise the "
+        "matching names come back as candidates."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "name": {"type": "string", "description": "Player name, e.g. 'Cade Cunningham'."},
+            "last_n": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Only average the player's most recent N games. Omit for the full season.",
+            },
+        },
+        "required": ["name"],
+    },
+}
