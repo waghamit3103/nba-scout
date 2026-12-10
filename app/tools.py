@@ -189,3 +189,70 @@ GET_PLAYER_STATS_TOOL: dict[str, Any] = {
         "required": ["name"],
     },
 }
+
+
+MAX_COMPARE = 5
+
+
+def stat_leaders(players: list[dict[str, Any]]) -> dict[str, str]:
+    """For each per-game stat, the player (or tied players) with the highest value."""
+    leaders: dict[str, str] = {}
+    stats = {stat for p in players for stat in p["per_game"]}
+    for stat in sorted(stats):
+        values = {p["player"]: p["per_game"].get(stat) for p in players}
+        values = {name: v for name, v in values.items() if v is not None}
+        if not values:
+            continue
+        best = max(values.values())
+        leaders[stat] = " / ".join(name for name, v in values.items() if v == best)
+    return leaders
+
+
+def compare_players(names: list[str], last_n: int | None = None, path: Path | None = None) -> dict[str, Any]:
+    """Side-by-side per-game averages for 2-5 players, plus who leads each stat."""
+    cleaned = [n.strip() for n in names if n.strip()]
+    if not 2 <= len(cleaned) <= MAX_COMPARE:
+        return {"error": f"Give between 2 and {MAX_COMPARE} player names."}
+
+    results = [get_player_stats(name, last_n=last_n, path=path) for name in cleaned]
+    errors = {name: r for name, r in zip(cleaned, results) if "error" in r}
+    if errors:
+        return {"error": "Some players could not be found; fix these names and retry.", "problems": errors}
+
+    if len({r["player"] for r in results}) < len(results):
+        return {"error": "The same player was named twice."}
+
+    return {
+        "span": results[0]["span"],
+        "players": results,
+        "leaders": stat_leaders(results),
+    }
+
+
+COMPARE_PLAYERS_TOOL: dict[str, Any] = {
+    "name": "compare_players",
+    "description": (
+        f"Compare 2 to {MAX_COMPARE} players side by side: each one's per-game averages (minutes, points, "
+        "rebounds, assists, threes made and attempted, three-point percentage) for the season or their "
+        "last N games, plus which player leads each stat. Unknown or ambiguous names come back as "
+        "problems with candidate full names."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "names": {
+                "type": "array",
+                "items": {"type": "string"},
+                "minItems": 2,
+                "maxItems": MAX_COMPARE,
+                "description": "Player names, e.g. ['Cade Cunningham', 'Jalen Brunson'].",
+            },
+            "last_n": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Only average each player's most recent N games. Omit for the full season.",
+            },
+        },
+        "required": ["names"],
+    },
+}
