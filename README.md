@@ -26,6 +26,15 @@ That hits stats.nba.com through [nba_api](https://github.com/swar/nba_api) and b
 
 One gotcha I hit: stats.nba.com blocks a lot of cloud and datacenter IPs, so run the ingest from your own laptop.
 
+## Ask the agent (milestone 2)
+
+```bash
+ant auth login   # or set ANTHROPIC_API_KEY
+python -m app.agent "Who shoots threes better, Cade Cunningham or Jalen Brunson?"
+```
+
+Claude answers by calling three tools over `data/nba.db`: `get_player_stats`, `compare_players` and a read-only `run_sql`.
+
 ## Tests
 
 ```bash
